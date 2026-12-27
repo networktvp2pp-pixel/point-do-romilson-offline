@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a4d68" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Minha Comanda Offline</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏖️</text></svg>" />
+</head>
+<body>
+  <!-- LOGIN (PIN local, funciona offline) -->
+  <div id="screen-login" class="screen">
+    <div class="login-card">
+      <div class="brand">
+        <span class="brand-emoji">🏖️</span>
+        <h1>Minha Comanda</h1>
+        <p class="subtitle">Point do Romilson · comandas offline</p>
+      </div>
+      <div id="panel-entrar">
+        <form id="form-login-pin" autocomplete="off">
+          <label for="pin">PIN da barraca</label>
+          <input id="pin" name="pin-barraca-app" type="text" inputmode="numeric" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="••••" required />
+          <button type="submit" class="btn btn-primary btn-lg">Entrar</button>
+        </form>
+        <p class="hint login-forgot-hint">Versão offline: os dados ficam só neste aparelho.</p>
+        <p id="login-error" class="error hidden"></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- APP SHELL -->
+  <div id="screen-app" class="screen hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-back" class="btn-back hidden" aria-label="Voltar"><span class="btn-back-arrow">←</span> <span class="btn-back-label">Voltar</span></button>
+        <h1 id="page-title">Minha Comanda</h1>
+      </div>
+      <button id="btn-menu" class="btn-icon" aria-label="Menu">☰</button>
+    </header>
+
+    <nav id="drawer" class="drawer hidden">
+      <div class="drawer-backdrop" id="drawer-backdrop"></div>
+      <div class="drawer-panel">
+        <p class="drawer-brand" id="drawer-brand">Minha Comanda</p>
+        <button class="drawer-item" data-nav="comandas" id="nav-comandas">🧾 Comandas</button>
+        <button class="drawer-item" data-nav="produtos" id="nav-produtos">🍹 Produtos</button>
+        <button class="drawer-item" data-nav="config" id="nav-config">⚙️ Configurações</button>
+        <button class="drawer-item hidden" data-nav="admin" id="nav-admin" hidden aria-hidden="true">🛡️ Admin lojas</button>
+        <button class="drawer-item danger" id="btn-logout">Sair</button>
+      </div>
+    </nav>
+
+    <main id="main">
+      <section id="view-comandas" class="view">
+        <div class="toolbar">
+          <div class="tabs-filter">
+            <button class="chip active" data-filter="open">Abertas</button>
+            <button class="chip" data-filter="closed">Fechadas</button>
+            <button class="chip" data-filter="all">Todas</button>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btn-nova-comanda" class="btn btn-primary">+ Nova comanda</button>
+          </div>
+        </div>
+        <div id="lista-comandas" class="card-list"></div>
+        <p id="comandas-empty" class="empty hidden">Nenhuma comanda. Toque em <strong>+ Nova comanda</strong>.</p>
+      </section>
+
+      <!-- DETALHE COMANDA -->
+      <section id="view-comanda" class="view hidden">
+        <div class="receipt" id="receipt">
+          <div class="receipt-head">
+            <h2 id="comanda-cliente">—</h2>
+            <span id="comanda-status" class="badge">Aberta</span>
+          </div>
+          <div id="comanda-itens" class="receipt-items"></div>
+          <div class="tip-row">
+            <label class="tip-check">
+              <input type="checkbox" id="chk-include-tip" />
+              <span>Incluir 10%</span>
+            </label>
+            <span class="tip-hint">serviço / gorjeta</span>
+          </div>
+          <div id="comanda-breakdown" class="receipt-breakdown hidden">
+            <div class="breakdown-line"><span>Subtotal</span><span id="comanda-subtotal">R$ 0,00</span></div>
+            <div class="breakdown-line"><span>10%</span><span id="comanda-tip">R$ 0,00</span></div>
+          </div>
+          <div class="receipt-total">
+            <span>TOTAL</span>
+            <strong id="comanda-total">R$ 0,00</strong>
+          </div>
+        </div>
+
+        <div class="offline-close-row" style="margin:14px 0 6px">
+          <button type="button" id="btn-fechar-comanda" class="btn btn-success btn-block btn-lg">Fechar comanda</button>
+          <p class="hint" style="text-align:center;margin-top:6px">Fecha a comanda e lança o total no faturamento. Sem pagamento.</p>
+        </div>
+
+        <button type="button" id="btn-excluir-historico" class="btn btn-danger btn-block hidden" style="margin:10px 0 4px">Excluir do histórico</button>
+
+        <div class="prod-search-wrap" id="comanda-prod-search-wrap">
+          <input id="comanda-prod-search" type="search" name="prod-search-comanda" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Buscar produto por nome…" />
+          <button type="button" id="comanda-prod-search-clear" class="prod-search-clear hidden" aria-label="Limpar busca">×</button>
+        </div>
+        <div id="comanda-cat-strip" class="pdv-cat-strip hidden" role="tablist" aria-label="Categorias"></div>
+        <div id="produtos-rapidos" class="prod-grid"></div>
+        <p id="comanda-search-empty" class="empty hidden">Nenhum produto encontrado.</p>
+
+      </section>
+
+      <!-- PRODUTOS ADMIN -->
+      <section id="view-produtos" class="view hidden">
+        <!-- Category folders (PDV supermarket + praia/lanchonete beach) -->
+        <div id="produtos-folders" class="hidden">
+          <button type="button" id="btn-nova-pasta" class="btn btn-primary btn-block">+ Nova pasta</button>
+          <div id="lista-pastas" class="folder-grid"></div>
+          <p class="hint pastas-hint">Toque numa pasta para abrir. ✏️ edita o nome da pasta.</p>
+        </div>
+        <div id="produtos-panel-produtos">
+          <div id="produtos-folder-head" class="hidden">
+            <button type="button" id="btn-voltar-pastas" class="btn btn-ghost btn-block">← Pastas</button>
+            <p id="pasta-atual-label" class="pasta-atual-label"></p>
+          </div>
+          <button id="btn-novo-produto" class="btn btn-primary btn-block">+ Adicionar produto</button>
+          <div class="prod-search-wrap" style="margin-top:10px">
+            <input id="admin-prod-search" type="search" name="prod-search-admin" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Buscar produto por nome…" />
+            <button type="button" id="admin-prod-search-clear" class="prod-search-clear hidden" aria-label="Limpar busca">×</button>
+          </div>
+          <div id="lista-produtos" class="card-list"></div>
+          <p id="admin-search-empty" class="empty hidden">Nenhum produto encontrado.</p>
+          <p id="admin-folder-empty" class="empty hidden">Nenhum produto nesta pasta.</p>
+        </div>
+        <!-- kept hidden; category CRUD is on folder tiles -->
+        <div id="produtos-tabs" class="produtos-tabs hidden" hidden></div>
+        <div id="produtos-panel-categorias" class="hidden">
+          <button id="btn-nova-categoria" class="btn btn-primary btn-block hidden" type="button">+ Adicionar categoria</button>
+          <div id="lista-categorias" class="card-list" style="margin-top:10px"></div>
+          <p id="categorias-empty" class="empty hidden">Nenhuma categoria. Toque em Adicionar.</p>
+        </div>
+      </section>
+
+      <!-- CONFIG -->
+      <section id="view-config" class="view hidden">
+        <form id="form-config" class="form-stack" autocomplete="off">
+          <label>Nome da barraca</label>
+          <input id="cfg-store-name" name="cfg-store-name" type="text" maxlength="60" autocomplete="off" />
+
+          <hr />
+          <h3>Trocar PIN da barraca</h3>
+          <label>PIN atual</label>
+          <input id="cfg-pin-atual" name="cfg-pin-a" type="text" inputmode="numeric" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" />
+          <label>Novo PIN</label>
+          <input id="cfg-pin-novo" name="cfg-pin-b" type="text" inputmode="numeric" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" />
+
+          <button type="submit" class="btn btn-primary btn-lg">Salvar</button>
+          <p id="cfg-msg" class="ok hidden"></p>
+          <p id="cfg-err" class="error hidden"></p>
+        </form>
+
+
+        <hr class="section-hr" />
+        <section id="backup-section" class="faturamento-section">
+          <h3>💾 Backup dos dados</h3>
+          <p class="hint" style="margin-top:4px">Tudo fica salvo só neste aparelho. Baixe um backup de vez em quando; dá para restaurar aqui ou em outro celular.</p>
+          <button type="button" id="btn-backup-export" class="btn btn-ghost btn-block" style="margin-top:8px">Baixar backup</button>
+          <button type="button" id="btn-backup-import" class="btn btn-ghost btn-block" style="margin-top:8px">Restaurar backup</button>
+          <input type="file" id="backup-file" accept="application/json,.json" class="hidden" />
+          <p id="backup-msg" class="hint" style="margin-top:6px"></p>
+        </section>
+
+        <hr class="section-hr" />
+        <section id="clientes-admin-section" class="faturamento-section">
+          <h3>🗑️ Excluir cliente</h3>
+          <p class="hint" style="margin-top:4px">Só aqui, pra evitar exclusão acidental na comanda.</p>
+          <div id="lista-clientes-admin" class="card-list"></div>
+        </section>
+
+        <hr class="section-hr" />
+        <section id="faturamento-section" class="faturamento-section">
+          <h3>💰 Faturamento</h3>
+          <p class="hint" style="margin-top:4px">Protegido por senha própria (não é o PIN da barraca).</p>
+
+          <div id="revenue-lock">
+            <label for="revenue-password">Senha do faturamento</label>
+            <input id="revenue-password" name="cfg-fat-a" type="text" inputmode="numeric" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" placeholder="••••" />
+            <button type="button" id="btn-unlock-revenue" class="btn btn-primary btn-block" style="margin-top:10px">Ver faturamento</button>
+            <p id="revenue-err" class="error hidden"></p>
+          </div>
+
+          <div id="revenue-panel" class="hidden">
+            <div class="tabs-filter" style="margin:12px 0">
+              <button type="button" class="chip active" data-rev-date="hoje">Hoje</button>
+              <button type="button" class="chip" data-rev-date="ontem">Ontem</button>
+            </div>
+            <div class="revenue-summary" id="revenue-summary"></div>
+            <div id="revenue-tabs-list" class="card-list" style="margin-top:12px"></div>
+            <div id="revenue-products" style="margin-top:14px"></div>
+
+            <hr class="section-hr" />
+            <h4>Trocar senha do faturamento</h4>
+            <label>Senha atual</label>
+            <input id="rev-pass-atual" name="cfg-fat-b" type="text" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" />
+            <label>Nova senha</label>
+            <input id="rev-pass-nova" name="cfg-fat-c" type="text" class="secret-field" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" />
+            <button type="button" id="btn-change-rev-pass" class="btn btn-ghost btn-block" style="margin-top:10px">Alterar senha</button>
+            <p id="rev-pass-msg" class="ok hidden"></p>
+            <p id="rev-pass-err" class="error hidden"></p>
+          </div>
+        </section>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- MODALS -->
+  <div id="modal" class="modal hidden">
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-card" id="modal-card"></div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="js/seed.js"></script>
+  <script src="js/local-api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
