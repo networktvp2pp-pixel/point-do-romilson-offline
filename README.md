@@ -32,7 +32,24 @@ registro de pagamento, pagamento parcial, cupom/WhatsApp nem maquininhas.
 
 ## Onde ficam os dados
 
-Tudo fica salvo só no navegador deste aparelho (IndexedDB). Não sincroniza com o site online
+Por padrão, tudo fica salvo só no navegador deste aparelho (IndexedDB) e não sincroniza com o site online
 nem com outros celulares. Se limpar os dados do navegador, as comandas somem — use o backup.
 
 O cardápio inicial (pastas, produtos, preços e fotos) foi copiado do site ao vivo em 26/12/2026.
+
+## Modo online (opcional)
+
+Em **Configurações → Modo online (opcional)** dá para ligar o compartilhamento entre aparelhos.
+Vem **desligado**.
+
+- O primeiro aparelho liga o modo online e ganha um **código do grupo** (ex.: `ABCD-2345`).
+- Nos outros aparelhos, digite o mesmo código e ligue o modo online.
+- Só há compartilhamento enquanto os dois lados estão com o modo online ligado e com o mesmo código.
+  Se um aparelho desliga, ele para de enviar e de receber; o que ele anotar desligado fica só nele
+  e é juntado quando ele ligar de novo (nada é apagado).
+- Quem não tem o código não entra. Os dados saem do aparelho criptografados com uma chave tirada do código.
+- Onde passa: um broker MQTT público e gratuito (HiveMQ, reserva EMQX), sem conta, sem VPS e sem domínio novo.
+  As mensagens ficam criptografadas; o broker guarda só a última cópia criptografada de cada aparelho
+  enquanto ele está com o modo online ligado, e ela é apagada quando o aparelho desliga.
+- Quantidades somam o que cada aparelho lançou, então dois lançamentos ao mesmo tempo não se perdem.
+- Não passa pelo site online (minhacomandaa.online).

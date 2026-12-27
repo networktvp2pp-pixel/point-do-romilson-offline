@@ -1,5 +1,5 @@
 /* Point do Romilson — Comanda offline: guarda o app no aparelho */
-const CACHE = 'pdr-offline-v1';
+const CACHE = 'pdr-offline-v2';
 const ASSETS = [
   './',
   'index.html',
@@ -8,6 +8,7 @@ const ASSETS = [
   'js/seed.js',
   'js/local-api.js',
   'js/app.js',
+  'js/sync.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'img/categories/bebidas-alcoolicas.webp',

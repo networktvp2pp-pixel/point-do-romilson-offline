@@ -39,6 +39,7 @@
         <button id="btn-back" class="btn-back hidden" aria-label="Voltar"><span class="btn-back-arrow">←</span> <span class="btn-back-label">Voltar</span></button>
         <h1 id="page-title">Minha Comanda</h1>
       </div>
+      <span id="sync-pill" class="sync-pill hidden" aria-live="polite"></span>
       <button id="btn-menu" class="btn-icon" aria-label="Menu">☰</button>
     </header>
 
@@ -163,6 +164,28 @@
 
 
         <hr class="section-hr" />
+        <section id="sync-section" class="faturamento-section">
+          <h3>🌐 Modo online (opcional)</h3>
+          <p class="hint" style="margin-top:4px">Desligado, tudo fica só neste aparelho. Ligado, as comandas são compartilhadas com os outros aparelhos que também estiverem com o modo online ligado e com o mesmo código do grupo. Se um aparelho desligar, ele para de enviar e de receber.</p>
+          <label class="sync-switch" for="sync-toggle">
+            <input type="checkbox" id="sync-toggle" />
+            <span>Modo online</span>
+          </label>
+          <p id="sync-status" class="sync-status" data-status="off">Desligado — só neste aparelho</p>
+          <div id="sync-code-box" class="hidden">
+            <label for="sync-code">Código do grupo</label>
+            <input id="sync-code" type="text" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ex.: ABCD-2345" style="text-transform:uppercase;letter-spacing:1px" />
+            <div class="sync-code-actions">
+              <button type="button" id="sync-code-save" class="btn btn-primary">Usar este código</button>
+              <button type="button" id="sync-code-copy" class="btn btn-ghost">Copiar</button>
+              <button type="button" id="sync-code-new" class="btn btn-ghost">Gerar novo</button>
+            </div>
+            <p class="hint" style="margin-top:6px">O primeiro aparelho gera o código. Nos outros, digite o mesmo código e ligue o modo online. Quem não tiver o código não entra. Não passe o código para quem não é da equipe.</p>
+            <p id="sync-msg" class="hint" style="margin-top:6px"></p>
+          </div>
+        </section>
+
+        <hr class="section-hr" />
         <section id="backup-section" class="faturamento-section">
           <h3>💾 Backup dos dados</h3>
           <p class="hint" style="margin-top:4px">Tudo fica salvo só neste aparelho. Baixe um backup de vez em quando; dá para restaurar aqui ou em outro celular.</p>
@@ -227,5 +250,6 @@
   <script src="js/seed.js"></script>
   <script src="js/local-api.js"></script>
   <script src="js/app.js"></script>
+  <script src="js/sync.js"></script>
 </body>
 </html>

@@ -116,10 +116,233 @@
     if (!mem.pinHash) mem.pinHash = await sha256(DEFAULT_PIN);
     if (!mem.revenuePinHash) mem.revenuePinHash = await sha256(DEFAULT_REVENUE_PIN);
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (_) {}
+    ensureSyncMeta();
     runNightlyPurgeIfDue();
     return mem;
   }
   async function save() { await idbPut(mem); }
+
+
+  /* ---------- modo online opcional: metadados de sincronização ---------- */
+  // Cada comanda/cliente tem um uid global. A quantidade de cada item é a soma
+  // das contribuições de cada aparelho (contador CRDT), assim dois aparelhos
+  // lançando ao mesmo tempo não perdem lançamentos um do outro.
+  const syncListeners = [];
+  function newUid() {
+    const a = new Uint8Array(10);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(a);
+    else for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 256);
+    return [...a].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  function revNext(v) { return (Number(v) || 0) + 1; }
+  function syncDeviceId() {
+    let id = null;
+    try { id = localStorage.getItem('pdr_sync_device'); } catch (_) {}
+    if (!id) {
+      id = 'ap' + newUid().slice(0, 10);
+      try { localStorage.setItem('pdr_sync_device', id); } catch (_) {}
+    }
+    return id;
+  }
+  // item.c[aparelho] = [contribuição, versão]. A versão sobe a cada mudança feita
+  // pelo próprio aparelho, então uma cópia antiga que chegue atrasada não desfaz nada.
+  function ensureContrib(item) {
+    if (!item.c || typeof item.c !== 'object') {
+      item.c = {};
+      if (Number(item.qty)) item.c[syncDeviceId()] = [Number(item.qty) || 0, 1];
+      return item.c;
+    }
+    for (const k of Object.keys(item.c)) {
+      if (!Array.isArray(item.c[k])) item.c[k] = [Number(item.c[k]) || 0, 1];
+    }
+    return item.c;
+  }
+  function addContribution(item, d) {
+    const c = ensureContrib(item);
+    const dev = syncDeviceId();
+    const cur = c[dev] || [0, 0];
+    c[dev] = [(Number(cur[0]) || 0) + d, (Number(cur[1]) || 0) + 1];
+  }
+  function itemTotal(item) {
+    const c = ensureContrib(item);
+    return Object.keys(c).reduce((s, k) => s + (Number(Array.isArray(c[k]) ? c[k][0] : c[k]) || 0), 0);
+  }
+  function itemKey(item) {
+    // Mesmo produto lançado em dois aparelhos precisa cair na mesma linha.
+    return 'p' + String(item.product_id);
+  }
+  function ensureSyncMeta() {
+    if (!mem) return;
+    const dev = syncDeviceId();
+    for (const c of mem.clients) {
+      if (!c.uid) c.uid = newUid();
+      if (c.del_rev == null) c.del_rev = c.deleted_at ? 1 : 0;
+    }
+    for (const t of mem.tabs) {
+      if (!t.uid) t.uid = newUid();
+      if (!t.client_uid) {
+        const c = mem.clients.find((x) => x.id === t.client_id);
+        if (c) t.client_uid = c.uid;
+      }
+      if (t.tip_rev == null) t.tip_rev = 0;
+      if (t.st_rev == null) t.st_rev = 0;
+      if (t.del_rev == null) t.del_rev = t.deleted ? 1 : 0;
+    }
+    for (const i of mem.tab_items) {
+      const t = mem.tabs.find((x) => x.id === i.tab_id);
+      if (!i.tab_uid && t) i.tab_uid = t.uid;
+      ensureContrib(i);
+    }
+  }
+  function notifyLocalChange() {
+    for (const fn of syncListeners) { try { fn(); } catch (_) {} }
+  }
+
+  function exportSyncState() {
+    ensureSyncMeta();
+    const clients = mem.clients.map((c) => ({
+      uid: c.uid, name: c.name, created_at: c.created_at || null,
+      deleted_at: c.deleted_at || null, del_rev: Number(c.del_rev) || 0,
+    }));
+    const tabs = mem.tabs.map((t) => ({
+      uid: t.uid, client_uid: t.client_uid || null, client_name: clientName(t),
+      status: t.status, opened_at: t.opened_at || null, closed_at: t.closed_at || null,
+      include_tip: Number(t.include_tip) === 1 ? 1 : 0,
+      tip_rev: Number(t.tip_rev) || 0, st_rev: Number(t.st_rev) || 0,
+      deleted: t.deleted ? 1 : 0, del_rev: Number(t.del_rev) || 0,
+    }));
+    const items = mem.tab_items.filter((i) => i.tab_uid).map((i) => ({
+      tab_uid: i.tab_uid, key: itemKey(i), product_id: i.product_id,
+      product_name: i.product_name, unit_price: Number(i.unit_price) || 0,
+      c: { ...ensureContrib(i) },
+    }));
+    return { clients, tabs, items };
+  }
+
+  function mergeSyncState(remote) {
+    if (!remote || !Array.isArray(remote.tabs)) return false;
+    ensureSyncMeta();
+    let changed = false;
+    const clientByUid = () => new Map(mem.clients.map((c) => [c.uid, c]));
+
+    for (const rc of remote.clients || []) {
+      if (!rc || !rc.uid) continue;
+      const lc = clientByUid().get(rc.uid);
+      if (!lc) {
+        mem.clients.push({ id: ++mem.seq.client, uid: rc.uid, name: rc.name || 'Cliente', created_at: rc.created_at || nowUtc(), deleted_at: rc.deleted_at || null, del_rev: Number(rc.del_rev) || 0 });
+        changed = true;
+      } else if ((Number(rc.del_rev) || 0) > (Number(lc.del_rev) || 0)) {
+        lc.del_rev = Number(rc.del_rev) || 0;
+        lc.deleted_at = rc.deleted_at || lc.deleted_at || nowUtc();
+        changed = true;
+      }
+    }
+
+    for (const rt of remote.tabs) {
+      if (!rt || !rt.uid) continue;
+      let lt = mem.tabs.find((t) => t.uid === rt.uid);
+      if (!lt) {
+        let client = rt.client_uid ? mem.clients.find((c) => c.uid === rt.client_uid) : null;
+        if (!client) {
+          client = { id: ++mem.seq.client, uid: rt.client_uid || newUid(), name: rt.client_name || 'Cliente', created_at: rt.opened_at || nowUtc(), deleted_at: null, del_rev: 0 };
+          mem.clients.push(client);
+        }
+        lt = {
+          id: ++mem.seq.tab, uid: rt.uid, client_id: client.id, client_uid: client.uid,
+          status: rt.status === 'closed' ? 'closed' : 'open', total: 0,
+          opened_at: rt.opened_at || nowUtc(), closed_at: rt.closed_at || null,
+          include_tip: Number(rt.include_tip) === 1 ? 1 : 0, client_name: rt.client_name || client.name,
+          tip_rev: Number(rt.tip_rev) || 0, st_rev: Number(rt.st_rev) || 0,
+          deleted: rt.deleted ? 1 : 0, del_rev: Number(rt.del_rev) || 0,
+        };
+        mem.tabs.push(lt);
+        if (lt.status === 'closed' && !lt.deleted) snapshotRevenue(lt);
+        changed = true;
+        continue;
+      }
+      if ((Number(rt.del_rev) || 0) > (Number(lt.del_rev) || 0) && rt.deleted) {
+        if (!lt.deleted) {
+          if (lt.status === 'closed') snapshotRevenue(lt);
+          lt.deleted = 1;
+          lt.deleted_at = nowUtc();
+          mem.tab_items = mem.tab_items.filter((i) => i.tab_id !== lt.id);
+        }
+        lt.del_rev = Number(rt.del_rev) || 0;
+        changed = true;
+      }
+      if (lt.deleted) continue;
+      if ((Number(rt.tip_rev) || 0) > (Number(lt.tip_rev) || 0)) {
+        lt.include_tip = Number(rt.include_tip) === 1 ? 1 : 0;
+        lt.tip_rev = Number(rt.tip_rev) || 0;
+        changed = true;
+      }
+      if ((Number(rt.st_rev) || 0) > (Number(lt.st_rev) || 0)) {
+        const was = lt.status;
+        lt.status = rt.status === 'closed' ? 'closed' : 'open';
+        lt.closed_at = lt.status === 'closed' ? (rt.closed_at || lt.closed_at || nowUtc()) : null;
+        lt.st_rev = Number(rt.st_rev) || 0;
+        if (was !== 'closed' && lt.status === 'closed') snapshotRevenue(lt);
+        if (was === 'closed' && lt.status === 'open') mem.revenue_sales = mem.revenue_sales.filter((x) => x.tab_id !== lt.id);
+        changed = true;
+      }
+    }
+
+    for (const ri of remote.items || []) {
+      if (!ri || !ri.tab_uid || !ri.key || !ri.c) continue;
+      const lt = mem.tabs.find((t) => t.uid === ri.tab_uid);
+      if (!lt || lt.deleted) continue;
+      let li = mem.tab_items.find((i) => i.tab_id === lt.id && itemKey(i) === ri.key);
+      if (!li) {
+        // produto local com mesmo id e mesmo nome; senão procura pelo nome; senão fica sem vínculo
+        let pid = null;
+        const byId = mem.products.find((p) => p.id === Number(ri.product_id));
+        if (byId && String(byId.name) === String(ri.product_name)) pid = byId.id;
+        else {
+          const byName = mem.products.find((p) => String(p.name) === String(ri.product_name));
+          if (byName) pid = byName.id;
+        }
+        li = { id: ++mem.seq.item, tab_id: lt.id, tab_uid: lt.uid, product_id: pid != null ? pid : Number(ri.product_id), product_name: ri.product_name || 'Item', unit_price: Number(ri.unit_price) || 0, qty: 0, c: {} };
+        mem.tab_items.push(li);
+        changed = true;
+      }
+      const c = ensureContrib(li);
+      const dev = syncDeviceId();
+      for (const k of Object.keys(ri.c)) {
+        // A contribuição do próprio aparelho é autoridade local.
+        if (k === dev) continue;
+        const rv = Array.isArray(ri.c[k]) ? ri.c[k] : [Number(ri.c[k]) || 0, 1];
+        const rn = Number(rv[0]) || 0;
+        const rs = Number(rv[1]) || 0;
+        const cur = c[k];
+        if (!cur || rs > (Number(cur[1]) || 0)) {
+          c[k] = [rn, rs];
+          changed = true;
+        }
+      }
+      const q = Math.max(0, itemTotal(li));
+      if (Number(li.qty) !== q) { li.qty = q; changed = true; }
+      if (q > 0 && ri.unit_price != null && Number(li.unit_price) !== Number(ri.unit_price) && String(li.product_name) === String(ri.product_name)) {
+        // preço fica o registrado no lançamento; não sobrescreve
+      }
+    }
+
+    for (const t of mem.tabs) if (!t.deleted) recalcTab(t.id);
+    // receita de comanda fechada que recebeu itens depois: atualiza o registro
+    for (const s of mem.revenue_sales) {
+      const t = mem.tabs.find((x) => x.id === s.tab_id);
+      if (!t || t.deleted || t.status !== 'closed') continue;
+      const items = mem.tab_items.filter((i) => i.tab_id === t.id && Number(i.qty) > 0);
+      const sub = itemsSubtotal(t.id);
+      const tip = Number(t.include_tip) === 1 ? Math.round(sub * 0.1 * 100) / 100 : 0;
+      const total = roundMoney(sub + tip);
+      if (Number(s.total) !== total || (s.items || []).length !== items.length) {
+        s.total = total; s.tip = tip;
+        s.items = items.map((it) => ({ product_name: it.product_name || 'Item', qty: Number(it.qty) || 0, subtotal: roundMoney(Number(it.qty) * Number(it.unit_price || 0)) }));
+        changed = true;
+      }
+    }
+    return changed;
+  }
 
   /* ---------- helpers de comanda ---------- */
   function itemsSubtotal(tabId) {
@@ -178,14 +401,17 @@
     });
   }
   function purgeClosed(opts = {}) {
-    let cands = mem.tabs.filter((t) => t.status === 'closed');
+    let cands = mem.tabs.filter((t) => t.status === 'closed' && !t.deleted);
     if (Array.isArray(opts.tabIds)) cands = cands.filter((t) => opts.tabIds.includes(t.id));
     if (opts.clientId != null) cands = cands.filter((t) => t.client_id === opts.clientId);
     if (opts.beforeDateSp) cands = cands.filter((t) => t.closed_at && spDate(t.closed_at) === opts.beforeDateSp);
     for (const t of cands) {
       snapshotRevenue(t);
       mem.tab_items = mem.tab_items.filter((i) => i.tab_id !== t.id);
-      mem.tabs = mem.tabs.filter((x) => x.id !== t.id);
+      // Mantém um marcador (lápide) para o modo online não trazer a comanda de volta
+      t.deleted = 1;
+      t.deleted_at = nowUtc();
+      t.del_rev = revNext(t.del_rev);
     }
     return cands.length;
   }
@@ -202,11 +428,13 @@
     } else if (last !== yesterday && last !== c.date) {
       // limpa fechadas de dias anteriores
       const before = mem.tabs.length;
-      const old = mem.tabs.filter((t) => t.status === 'closed' && t.closed_at && spDate(t.closed_at) < c.date);
+      const old = mem.tabs.filter((t) => !t.deleted && t.status === 'closed' && t.closed_at && spDate(t.closed_at) < c.date);
       for (const t of old) {
         snapshotRevenue(t);
         mem.tab_items = mem.tab_items.filter((i) => i.tab_id !== t.id);
-        mem.tabs = mem.tabs.filter((x) => x.id !== t.id);
+        t.deleted = 1;
+        t.deleted_at = nowUtc();
+        t.del_rev = revNext(t.del_rev);
       }
       mem.settings.history_purge_last_date = yesterday;
       if (old.length || before) save();
@@ -398,9 +626,12 @@
         mem.tabs.forEach((t) => { if (t.client_id === id && !t.client_name) t.client_name = client.name; });
         for (const t of openTabs) {
           mem.tab_items = mem.tab_items.filter((i) => i.tab_id !== t.id);
-          mem.tabs = mem.tabs.filter((x) => x.id !== t.id);
+          t.deleted = 1;
+          t.deleted_at = nowUtc();
+          t.del_rev = revNext(t.del_rev);
         }
         client.deleted_at = nowUtc();
+        client.del_rev = revNext(client.del_rev);
         const purged = purgeClosed({ clientId: id });
         await save();
         return { ok: true, soft_deleted: true, deleted_open_tabs: openTabs.length, closed_tabs_purged: purged };
@@ -455,7 +686,7 @@
       if (seg.length === 1 && method === 'GET') {
         runNightlyPurgeIfDue();
         const status = query.get('status');
-        let rows = mem.tabs.slice();
+        let rows = mem.tabs.filter((t) => !t.deleted);
         if (status === 'open') rows = rows.filter((t) => t.status === 'open');
         else if (status === 'closed') rows = rows.filter((t) => t.status === 'closed');
         rows.sort((a, b) => ((a.status === 'open' ? 0 : 1) - (b.status === 'open' ? 0 : 1)) || String(b.opened_at).localeCompare(String(a.opened_at)) || b.id - a.id);
@@ -465,15 +696,15 @@
         const b = body || {};
         const name = b.client_name ? String(b.client_name).trim() : '';
         if (!name) throw err(400, 'Cliente obrigatório');
-        const client = { id: ++mem.seq.client, name, created_at: nowUtc(), deleted_at: null };
+        const client = { id: ++mem.seq.client, name, created_at: nowUtc(), deleted_at: null, uid: newUid(), del_rev: 0 };
         mem.clients.push(client);
-        const tab = { id: ++mem.seq.tab, client_id: client.id, status: 'open', total: 0, opened_at: nowUtc(), closed_at: null, include_tip: 0, client_name: name };
+        const tab = { id: ++mem.seq.tab, client_id: client.id, status: 'open', total: 0, opened_at: nowUtc(), closed_at: null, include_tip: 0, client_name: name, uid: newUid(), client_uid: client.uid, tip_rev: 0, st_rev: 0, del_rev: 0 };
         mem.tabs.push(tab);
         await save();
         return tabDetail(tab.id);
       }
       const id = Number(seg[1]);
-      const tab = mem.tabs.find((t) => t.id === id);
+      const tab = mem.tabs.find((t) => t.id === id && !t.deleted);
       if (!tab) throw err(404, 'Comanda não encontrada');
       if (seg.length === 2 && method === 'GET') return tabDetail(id);
       if (seg.length === 2 && method === 'DELETE') {
@@ -488,6 +719,7 @@
         if (b.include_tip != null || b.service_fee != null) {
           const raw = b.include_tip != null ? b.include_tip : b.service_fee;
           tab.include_tip = raw === true || raw === 1 || raw === '1' || raw === 'true' ? 1 : 0;
+          tab.tip_rev = revNext(tab.tip_rev);
           recalcTab(id);
         }
         await save();
@@ -500,14 +732,21 @@
         if (!b.product_id || !d || !Number.isInteger(d)) throw err(400, 'product_id e delta (+1/+2/-1) obrigatórios');
         const prod = mem.products.find((p) => p.id === Number(b.product_id) && Number(p.active) === 1);
         if (!prod) throw err(404, 'Produto não encontrado');
+        if (!tab.uid) tab.uid = newUid();
         const item = mem.tab_items.find((i) => i.tab_id === id && i.product_id === prod.id);
         if (!item) {
           if (d < 0) return tabDetail(id);
-          mem.tab_items.push({ id: ++mem.seq.item, tab_id: id, product_id: prod.id, product_name: prod.name, unit_price: prod.price, qty: d });
+          const ni = { id: ++mem.seq.item, tab_id: id, product_id: prod.id, product_name: prod.name, unit_price: prod.price, qty: d, tab_uid: tab.uid, c: {} };
+          addContribution(ni, d);
+          mem.tab_items.push(ni);
         } else {
-          const q = Math.max(0, Number(item.qty) + d);
-          if (q <= 0) mem.tab_items = mem.tab_items.filter((i) => i.id !== item.id);
-          else { item.qty = q; item.unit_price = prod.price; item.product_name = prod.name; }
+          ensureContrib(item);
+          addContribution(item, d);
+          // Mantém a linha mesmo com quantidade 0: as contribuições por aparelho
+          // precisam continuar existindo para o modo online somar certo.
+          const q = Math.max(0, itemTotal(item));
+          item.qty = q;
+          if (q > 0) { item.unit_price = prod.price; item.product_name = prod.name; }
         }
         recalcTab(id);
         await save();
@@ -518,6 +757,7 @@
         recalcTab(id);
         tab.status = 'closed';
         tab.closed_at = nowUtc();
+        tab.st_rev = revNext(tab.st_rev);
         snapshotRevenue(tab);
         await save();
         return tabDetail(id);
@@ -526,6 +766,7 @@
         if (tab.status !== 'closed') throw err(400, 'Comanda não está fechada');
         tab.status = 'open';
         tab.closed_at = null;
+        tab.st_rev = revNext(tab.st_rev);
         mem.revenue_sales = mem.revenue_sales.filter((s) => s.tab_id !== id);
         await save();
         return tabDetail(id);
@@ -541,7 +782,9 @@
       if (!db || db.version !== 1 || !Array.isArray(db.products) || !Array.isArray(db.tabs)) throw err(400, 'Arquivo de backup inválido');
       mem = db;
       mem.seq = mem.seq || { client: 0, tab: 0, item: 0, sale: 0 };
+      ensureSyncMeta();
       await save();
+      notifyLocalChange();
       return { ok: true };
     }
 
@@ -552,7 +795,9 @@
     const method = String(opts.method || 'GET').toUpperCase();
     let body = null;
     if (opts.body) { try { body = typeof opts.body === 'string' ? JSON.parse(opts.body) : opts.body; } catch (_) { body = null; } }
-    return route(method, String(path), body, opts.headers || {});
+    const out = await route(method, String(path), body, opts.headers || {});
+    if (method !== 'GET' && !/^\/?api\/(login|logout)/.test(String(path))) notifyLocalChange();
+    return out;
   }
 
   function fileToDataUrl(file, maxSide = 400) {
@@ -588,5 +833,18 @@
     return { url: await fileToDataUrl(file) };
   }
 
-  window.OfflineApi = { handle, upload, ready: load, DEFAULT_PIN };
+  window.OfflineApi = {
+    handle, upload, ready: load, DEFAULT_PIN,
+    sync: {
+      deviceId: syncDeviceId,
+      exportState: async () => { await load(); return exportSyncState(); },
+      mergeState: async (remote) => {
+        await load();
+        const changed = mergeSyncState(remote);
+        if (changed) await save();
+        return changed;
+      },
+      onLocalChange: (fn) => { syncListeners.push(fn); },
+    },
+  };
 })();

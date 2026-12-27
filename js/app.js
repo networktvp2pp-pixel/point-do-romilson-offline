@@ -4095,6 +4095,29 @@
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) runOfflineDayRollover(); });
 
+  // Modo online opcional: quando chega algo de outro aparelho, atualiza a tela atual
+  let syncRefreshTimer = null;
+  window.addEventListener('pdr-sync-applied', () => {
+    clearTimeout(syncRefreshTimer);
+    syncRefreshTimer = setTimeout(async () => {
+      if (!state.token) return;
+      try {
+        if (state.view === 'comandas') await loadTabs();
+        else if (state.view === 'comanda' && state.currentTab) {
+          const id = state.currentTab.id;
+          try {
+            const tab = await api(`/api/tabs/${id}`);
+            state.currentTab = tab;
+            renderTab();
+          } catch (_) {
+            toast('Esta comanda foi excluída em outro aparelho');
+            navigate('comandas');
+          }
+        }
+      } catch (_) {}
+    }, 150);
+  });
+
   // Guarda o app no aparelho para abrir sem internet
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
