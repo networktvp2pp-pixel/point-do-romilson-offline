@@ -1,5 +1,5 @@
 /* Point do Romilson — Comanda offline: guarda o app no aparelho */
-const CACHE = 'pdr-offline-v2';
+const CACHE = 'pdr-offline-v3';
 const ASSETS = [
   './',
   'index.html',

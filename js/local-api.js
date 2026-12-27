@@ -2,7 +2,7 @@
  * Point do Romilson — Comanda offline
  * "Servidor" local: guarda tudo no navegador (IndexedDB) e responde às mesmas
  * chamadas que o painel do vendedor fazia para o servidor online.
- * Sem pagamento, sem parte do cliente.
+ * Sem parte do cliente. Pagamento parcial registrado pelo vendedor (sem cobrança online).
  */
 (function () {
   const DB_NAME = 'pdr_offline';
@@ -94,7 +94,8 @@
       tabs: [],
       tab_items: [],
       revenue_sales: [],
-      seq: { client: 0, tab: 0, item: 0, sale: 0 },
+      tab_payments: [],
+      seq: { client: 0, tab: 0, item: 0, sale: 0, payment: 0 },
     };
   }
 
@@ -173,6 +174,9 @@
   }
   function ensureSyncMeta() {
     if (!mem) return;
+    if (!Array.isArray(mem.tab_payments)) mem.tab_payments = [];
+    if (!mem.seq) mem.seq = { client: 0, tab: 0, item: 0, sale: 0, payment: 0 };
+    if (mem.seq.payment == null) mem.seq.payment = mem.tab_payments.reduce((m, p) => Math.max(m, Number(p.id) || 0), 0);
     const dev = syncDeviceId();
     for (const c of mem.clients) {
       if (!c.uid) c.uid = newUid();
@@ -193,6 +197,13 @@
       if (!i.tab_uid && t) i.tab_uid = t.uid;
       ensureContrib(i);
     }
+    for (const p of mem.tab_payments) {
+      if (!p.uid) p.uid = newUid();
+      if (!p.tab_uid) {
+        const t = mem.tabs.find((x) => x.id === p.tab_id);
+        if (t) p.tab_uid = t.uid;
+      }
+    }
   }
   function notifyLocalChange() {
     for (const fn of syncListeners) { try { fn(); } catch (_) {} }
@@ -211,12 +222,16 @@
       tip_rev: Number(t.tip_rev) || 0, st_rev: Number(t.st_rev) || 0,
       deleted: t.deleted ? 1 : 0, del_rev: Number(t.del_rev) || 0,
     }));
+    const payments = mem.tab_payments.filter((p) => p.uid && p.tab_uid).map((p) => ({
+      uid: p.uid, tab_uid: p.tab_uid, amount: roundMoney(p.amount), method: p.method || 'pix',
+      note: p.note || null, created_at: p.created_at || null,
+    }));
     const items = mem.tab_items.filter((i) => i.tab_uid).map((i) => ({
       tab_uid: i.tab_uid, key: itemKey(i), product_id: i.product_id,
       product_name: i.product_name, unit_price: Number(i.unit_price) || 0,
       c: { ...ensureContrib(i) },
     }));
-    return { clients, tabs, items };
+    return { clients, tabs, items, payments };
   }
 
   function mergeSyncState(remote) {
@@ -326,7 +341,28 @@
       }
     }
 
+    for (const rp of remote.payments || []) {
+      if (!rp || !rp.uid || !rp.tab_uid) continue;
+      if (mem.tab_payments.some((p) => p.uid === rp.uid)) continue;
+      const lt = mem.tabs.find((t) => t.uid === rp.tab_uid);
+      if (!lt) continue;
+      const amt = roundMoney(rp.amount);
+      if (!(amt > 0)) continue;
+      mem.tab_payments.push({
+        id: ++mem.seq.payment,
+        uid: rp.uid,
+        tab_id: lt.id,
+        tab_uid: lt.uid,
+        amount: amt,
+        method: PAY_METHODS.has(String(rp.method || '').toLowerCase()) ? String(rp.method).toLowerCase() : 'pix',
+        note: rp.note || null,
+        created_at: rp.created_at || nowUtc(),
+      });
+      changed = true;
+    }
+
     for (const t of mem.tabs) if (!t.deleted) recalcTab(t.id);
+    for (const t of mem.tabs) if (settleIfPaid(t)) changed = true;
     // receita de comanda fechada que recebeu itens depois: atualiza o registro
     for (const s of mem.revenue_sales) {
       const t = mem.tabs.find((x) => x.id === s.tab_id);
@@ -363,6 +399,52 @@
     const c = mem.clients.find((x) => x.id === tab.client_id);
     return (c && c.name) || 'Cliente removido';
   }
+  const PAY_EPS = 0.009;
+  const PAY_METHODS = new Set(['pix', 'cash', 'credit', 'debit', 'other']);
+  function paymentsOf(tab) {
+    if (!mem.tab_payments) mem.tab_payments = [];
+    return mem.tab_payments.filter((p) => p.tab_id === tab.id || (tab.uid && p.tab_uid === tab.uid));
+  }
+  function paidOf(tab) {
+    return roundMoney(paymentsOf(tab).reduce((s, p) => s + (Number(p.amount) || 0), 0));
+  }
+  function closeTabLocal(tab) {
+    if (tab.status === 'closed') return;
+    recalcTab(tab.id);
+    tab.status = 'closed';
+    tab.closed_at = nowUtc();
+    tab.st_rev = revNext(tab.st_rev);
+    snapshotRevenue(tab);
+  }
+  function addPayment(tab, amount, method, note) {
+    if (!mem.tab_payments) mem.tab_payments = [];
+    if (!mem.seq) mem.seq = {};
+    if (mem.seq.payment == null) mem.seq.payment = 0;
+    if (!tab.uid) tab.uid = newUid();
+    const rec = {
+      id: ++mem.seq.payment,
+      uid: newUid(),
+      tab_id: tab.id,
+      tab_uid: tab.uid,
+      amount: roundMoney(amount),
+      method: PAY_METHODS.has(String(method || '').toLowerCase()) ? String(method).toLowerCase() : 'pix',
+      note: note != null && String(note).trim() ? String(note).trim().slice(0, 200) : null,
+      created_at: nowUtc(),
+    };
+    mem.tab_payments.push(rec);
+    return rec;
+  }
+  function settleIfPaid(tab) {
+    if (!tab || tab.deleted || tab.status !== 'open') return false;
+    const total = recalcTab(tab.id);
+    const paid = paidOf(tab);
+    if (paid > 0 && total > 0 && paid + PAY_EPS >= total) {
+      closeTabLocal(tab);
+      return true;
+    }
+    return false;
+  }
+
   function tabDetail(tabId) {
     const tab = mem.tabs.find((t) => t.id === tabId);
     if (!tab) return null;
@@ -378,9 +460,11 @@
       tip,
       service_fee: tip,
       total: roundMoney(subtotal + tip),
-      paid: 0,
-      remaining: roundMoney(subtotal + tip),
-      payments: [],
+      paid: paidOf(tab),
+      remaining: Math.max(0, roundMoney(roundMoney(subtotal + tip) - paidOf(tab))),
+      payments: paymentsOf(tab).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)) || (b.id - a.id)).slice(0, 10).map((p) => ({
+        id: p.id, uid: p.uid, amount: roundMoney(p.amount), method: p.method, note: p.note || null, created_at: p.created_at,
+      })),
       items: clone(items),
     };
   }
@@ -752,6 +836,35 @@
         await save();
         return tabDetail(id);
       }
+      if (seg[2] === 'payments' && method === 'POST') {
+        if (tab.status !== 'open') throw err(400, 'Já fechada');
+        const b = body || {};
+        recalcTab(id);
+        const total = roundMoney(tab.total);
+        const remaining = Math.max(0, roundMoney(total - paidOf(tab)));
+        let amt = roundMoney(Number(String(b.amount == null ? '' : b.amount).replace(',', '.')));
+        if (!(amt > 0)) throw err(400, 'Informe um valor maior que zero');
+        if (amt > remaining + PAY_EPS) {
+          throw err(400, remaining <= 0 ? 'Comanda já está quitada' : 'Valor acima do restante (restam R$ ' + remaining.toFixed(2).replace('.', ',') + ')');
+        }
+        if (amt > remaining) amt = remaining;
+        addPayment(tab, amt, b.method, b.note);
+        const after = Math.max(0, roundMoney(total - paidOf(tab)));
+        if (after <= PAY_EPS) closeTabLocal(tab);
+        await save();
+        return tabDetail(id);
+      }
+      if (seg[2] === 'pay' && method === 'POST') {
+        if (tab.status !== 'open') throw err(400, 'Comanda fechada');
+        const b = body || {};
+        recalcTab(id);
+        const total = roundMoney(tab.total);
+        const remaining = Math.max(0, roundMoney(total - paidOf(tab)));
+        if (remaining > PAY_EPS) addPayment(tab, remaining, b.method != null ? b.method : 'cash', b.note);
+        closeTabLocal(tab);
+        await save();
+        return tabDetail(id);
+      }
       if (seg[2] === 'close' && method === 'POST') {
         if (tab.status !== 'open') throw err(400, 'Comanda já está fechada');
         recalcTab(id);
@@ -781,7 +894,8 @@
       const db = body && body.db;
       if (!db || db.version !== 1 || !Array.isArray(db.products) || !Array.isArray(db.tabs)) throw err(400, 'Arquivo de backup inválido');
       mem = db;
-      mem.seq = mem.seq || { client: 0, tab: 0, item: 0, sale: 0 };
+      mem.seq = mem.seq || { client: 0, tab: 0, item: 0, sale: 0, payment: 0 };
+      if (!Array.isArray(mem.tab_payments)) mem.tab_payments = [];
       ensureSyncMeta();
       await save();
       notifyLocalChange();

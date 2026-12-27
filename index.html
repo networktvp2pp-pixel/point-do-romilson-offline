@@ -94,11 +94,15 @@
             <span>TOTAL</span>
             <strong id="comanda-total">R$ 0,00</strong>
           </div>
+          <div id="comanda-pay-progress" class="comanda-pay-progress hidden">
+            <div class="breakdown-line"><span>Já pago</span><span id="comanda-paid">R$ 0,00</span></div>
+            <div class="breakdown-line comanda-remaining-line"><span>Restante</span><strong id="comanda-remaining">R$ 0,00</strong></div>
+          </div>
         </div>
 
         <div class="offline-close-row" style="margin:14px 0 6px">
           <button type="button" id="btn-fechar-comanda" class="btn btn-success btn-block btn-lg">Fechar comanda</button>
-          <p class="hint" style="text-align:center;margin-top:6px">Fecha a comanda e lança o total no faturamento. Sem pagamento.</p>
+          <p class="hint" style="text-align:center;margin-top:6px">Fecha a comanda e lança o total no faturamento. Para receber aos poucos, use o botão de pagamento.</p>
         </div>
 
         <button type="button" id="btn-excluir-historico" class="btn btn-danger btn-block hidden" style="margin:10px 0 4px">Excluir do histórico</button>
@@ -110,6 +114,40 @@
         <div id="comanda-cat-strip" class="pdv-cat-strip hidden" role="tablist" aria-label="Categorias"></div>
         <div id="produtos-rapidos" class="prod-grid"></div>
         <p id="comanda-search-empty" class="empty hidden">Nenhum produto encontrado.</p>
+
+        <button type="button" id="btn-pay-fab" class="pay-fab hidden" aria-label="Pagamento" aria-expanded="false" title="Pagamento">
+          <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M20 4H4c-1.11 0-2 .89-2 2v12c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z"/>
+          </svg>
+        </button>
+        <div id="pay-sheet" class="pay-sheet hidden" aria-hidden="true">
+          <div class="pay-sheet-backdrop" id="pay-sheet-backdrop"></div>
+          <div class="pay-sheet-panel" role="dialog" aria-label="Pagamento">
+            <div class="pay-sheet-head">
+              <h2>Pagamento</h2>
+              <button type="button" id="btn-pay-sheet-close" class="btn btn-ghost pay-sheet-close" aria-label="Fechar">✕</button>
+            </div>
+            <div id="pay-progress" class="pay-progress">
+              <div class="pay-progress-row"><span>Total</span><strong id="pay-total">R$ 0,00</strong></div>
+              <div class="pay-progress-row"><span>Já pago</span><strong id="pay-paid">R$ 0,00</strong></div>
+              <div class="pay-progress-row pay-progress-remaining"><span>Restante</span><strong id="pay-remaining">R$ 0,00</strong></div>
+            </div>
+            <div id="pay-payments-list" class="pay-payments-list hidden"></div>
+            <div id="partial-pay-box" class="partial-pay-box">
+              <label class="partial-pay-label" for="partial-pay-amount">Registrar pagamento</label>
+              <input id="partial-pay-amount" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="Valor" />
+              <div class="pay-method-chips" id="pay-method-chips" role="group" aria-label="Forma de pagamento">
+                <button type="button" class="pay-method-chip active" data-method="pix">Pix</button>
+                <button type="button" class="pay-method-chip" data-method="cash">Dinheiro</button>
+                <button type="button" class="pay-method-chip" data-method="credit">Crédito</button>
+                <button type="button" class="pay-method-chip" data-method="debit">Débito</button>
+              </div>
+              <button type="button" id="btn-register-payment" class="btn btn-primary btn-block">Registrar pagamento</button>
+            </div>
+            <p class="hint pay-sheet-hint">Quando dividirem a conta, registre o valor que cada um pagou. O restante fica na comanda.</p>
+            <button type="button" id="btn-marcar-pago" class="btn btn-success btn-block">Marcar pago</button>
+          </div>
+        </div>
 
       </section>
 

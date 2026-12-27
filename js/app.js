@@ -1032,6 +1032,7 @@
     }
     const closeRow = document.querySelector('.offline-close-row');
     if (closeRow) closeRow.classList.toggle('hidden', closed);
+    syncPayFab(state.view);
     const regBtn = $('#btn-register-payment');
     if (regBtn) {
       regBtn.disabled = closed;
@@ -2227,7 +2228,8 @@
   function syncPayFab(view) {
     const fab = $('#btn-pay-fab');
     if (!fab) return;
-    const show = view === 'comanda';
+    const open = !state.currentTab || state.currentTab.status === 'open';
+    const show = view === 'comanda' && open;
     fab.classList.toggle('hidden', !show);
     if (!show) closePaySheet();
   }

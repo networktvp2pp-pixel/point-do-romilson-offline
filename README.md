@@ -9,15 +9,16 @@ O site online (minhacomandaa.online) continua separado e não é alterado por es
 - Comandas por nome do cliente (Abertas / Fechadas / Todas)
 - Pastas de produtos, incluindo a pasta Extra
 - Adicionar e tirar itens (+1, +2, −1), busca de produto, 10% de serviço, totais
-- **Fechar comanda** (sem etapa de pagamento); o total vai para o faturamento
+- **Fechar comanda**: fecha de uma vez e o total vai para o faturamento
+- **Pagamento parcial** (botão de pagamento na comanda): Total / Já pago / Restante, **Registrar pagamento** com valor livre e forma (Pix, Dinheiro, Crédito, Débito) e **Marcar pago** para quitar o restante. Quando o restante chega a zero, a comanda fecha e vai para Fechadas e faturamento. O faturamento conta o total da comanda uma vez, quando ela fecha.
 - Cadastro de produtos e pastas, com foto
 - Histórico de fechadas e exclusão do histórico
 - Excluir cliente
 - Faturamento protegido por senha (hoje / ontem, por produto)
 - Backup: baixar e restaurar os dados
 
-Não tem parte do cliente, cardápio por QR, pedidos do cliente, Pix, QR de pagamento,
-registro de pagamento, pagamento parcial, cupom/WhatsApp nem maquininhas.
+Não tem parte do cliente, cardápio por QR, pedidos do cliente, Pix QR de cobrança,
+cupom/WhatsApp nem maquininhas. As formas de pagamento são só anotação do vendedor.
 
 ## Como usar no celular
 
